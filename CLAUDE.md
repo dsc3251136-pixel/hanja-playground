@@ -20,7 +20,15 @@
 - PC 이름이 한글이라 Vercel CLI 실행 전 반드시: `$env:NODE_OPTIONS='--require ./scripts/ascii-hostname.cjs'`
 - Supabase는 Vercel 통합으로 연결됨 (환경변수는 Vercel이 관리, Production 환경에만 있음). 로컬로 받기: `vercel env pull .env.local --environment=production --yes` (실행 후 .gitignore 끝에 추가되는 줄은 지울 것)
 - Supabase 연결 확인: `node --env-file=.env.local scripts/check-supabase.mjs`
-- DB 마이그레이션은 Supabase CLI 로그인 대신 `.env.local`의 `POSTGRES_URL_NON_POOLING`으로: `npx supabase db push --db-url "<그 값>"`
+- 민감한 값(SUPABASE_SECRET_KEY, POSTGRES_URL*, SESSION_SECRET)은 `vercel env pull`로 내려오지 않음("[SENSITIVE]"). 그래서 DB를 쓰는 기능은 로컬에서 못 돌리고 배포본에서 확인함.
+- DB 마이그레이션(`supabase/migrations/*.sql`)은 Supabase 대시보드 SQL 편집기로 적용: `https://supabase.com/dashboard/project/<SUPABASE_PROJECT_REF>/sql/new?content=<URL 인코딩한 SQL>` 열고 Run.
+
+## 로그인·기록 저장 구조
+- 학생: 반 코드 + 번호 + 숫자 4자리 (`/api/student/login`, `/api/student/me`). 처음 들어온 번호는 그 비밀번호로 자동 등록.
+- 선생님: `/teacher` 에서 반 만들기·로그인·학생 기록 보기·학생 비밀번호 초기화 (`/api/teacher/*`).
+- 테이블 `classes`, `students` 는 RLS 켜고 정책 없음 → 브라우저에서 직접 접근 불가, 서버(SUPABASE_SECRET_KEY)만 접근.
+- 로그인 쿠키는 `SESSION_SECRET`으로 서명(HMAC). 비밀번호는 scrypt 해시, 5번 틀리면 5분 잠금.
+- 로그인 안 하면 localStorage(`hanja-playground-v1`)에만 저장. 로그인 시 기기 기록을 계정으로 합치고 기기 쪽은 비움.
 
 ## 사용자
 - 설명은 한국어로 쉽게. 로그인 등 본인만 할 수 있는 일 외에는 Claude가 처리.

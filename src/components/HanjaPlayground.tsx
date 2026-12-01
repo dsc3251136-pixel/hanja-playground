@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GROUPS, HANJA_LOW, HIGH_FROM, type GradeId, type Hanja } from "@/data/hanja";
 import { gradeIndex, groupOf, highRowsToHanja, makeQuiz, rangeList, type HighRow, type Quiz, type QuizType } from "@/lib/hanja-utils";
 import { playSound, type SoundKind } from "@/lib/sound";
 import CardView from "./CardView";
 import WriteView from "./WriteView";
 import QuizView from "./QuizView";
+import StudentLogin, { type Me } from "./StudentLogin";
 import { CheckIcon, SpeakerIcon, StarIcon } from "./icons";
+import { betterBest, isBetter, type Best, type Learned } from "@/lib/progress";
 
 type Mode = "card" | "write" | "quiz";
-type Best = { right: number; total: number } | null;
+type SyncState = "idle" | "saving" | "saved" | "error";
 
 const STORE_KEY = "hanja-playground-v1";
 
-function loadSaved(): { learned: Record<string, boolean>; best: Best } {
+function loadSaved(): { learned: Learned; best: Best } {
   try {
     const raw = window.localStorage.getItem(STORE_KEY);
     if (raw) {
@@ -50,13 +53,76 @@ export default function HanjaPlayground() {
   const [high, setHigh] = useState<Hanja[] | null>(null);
   const [highFail, setHighFail] = useState(false);
 
+  // 로그인한 학생: 기록을 Supabase에 저장해요. 로그인 안 하면 이 기기에만 저장돼요.
+  const [me, setMe] = useState<Me | null>(null);
+  const [showLogin, setShowLogin] = useState(false);
+  const [sync, setSync] = useState<SyncState>("idle");
+  const [notice, setNotice] = useState("");
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // 저장된 기록은 화면이 뜬 뒤에 불러와요 (서버 렌더링과 어긋나지 않게)
   useEffect(() => {
     const s = loadSaved();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLearned(s.learned);
     setBest(s.best);
+    let alive = true;
+    fetch("/api/student/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!alive || !j?.me) return;
+        setMe(j.me);
+        setLearned(j.learned ?? {});
+        setBest(j.best ?? null);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
   }, []);
+
+  const pushToServer = (l: Learned, b: Best) => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    setSync("saving");
+    saveTimer.current = setTimeout(async () => {
+      try {
+        const r = await fetch("/api/student/me", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ learned: l, best: b }) });
+        if (r.status === 401) { setMe(null); setSync("error"); setNotice("로그인이 풀렸어요. 다시 들어가 주세요."); return; }
+        setSync(r.ok ? "saved" : "error");
+      } catch {
+        setSync("error");
+      }
+    }, 600);
+  };
+
+  const persist = (l: Learned, b: Best) => {
+    if (me) pushToServer(l, b);
+    else save(l, b);
+  };
+
+  // 로그인하면 이 기기에서 쌓은 기록과 합쳐요
+  const onLogin = (r: { me: Me; learned: Learned; best: Best; created: boolean }) => {
+    const local = loadSaved();
+    const merged: Learned = { ...r.learned, ...local.learned };
+    const mb = betterBest(local.best, r.best ?? null);
+    setMe(r.me);
+    setLearned(merged);
+    setBest(mb);
+    setShowLogin(false);
+    setNotice(r.created ? `${r.me.className} ${r.me.number}번, 환영해요! 비밀번호를 꼭 기억해 두세요.` : `${r.me.className} ${r.me.number}번, 다시 만나서 반가워요!`);
+    if (Object.keys(merged).length !== Object.keys(r.learned).length || isBetter(local.best, r.best ?? null)) pushToServer(merged, mb);
+    else setSync("saved");
+    // 이 기기 기록은 내 계정으로 옮겼으니 비워요 (같은 기기를 다음 친구가 써도 섞이지 않게)
+    save({}, null);
+  };
+
+  const logout = async () => {
+    try { await fetch("/api/student/me", { method: "DELETE" }); } catch {}
+    const s = loadSaved();
+    setMe(null);
+    setLearned(s.learned);
+    setBest(s.best);
+    setSync("idle");
+    setNotice("로그아웃했어요. 지금부터는 이 기기에만 저장돼요.");
+  };
 
   // 4급Ⅱ~1급 3,000자는 처음에 따로 불러와요
   useEffect(() => {
@@ -98,7 +164,7 @@ export default function HanjaPlayground() {
     const nl = { ...learned };
     if (nl[h.c]) delete nl[h.c];
     else nl[h.c] = true;
-    save(nl, best);
+    persist(nl, best);
     setLearned(nl);
   };
 
@@ -128,9 +194,8 @@ export default function HanjaPlayground() {
     if (quiz.i + 1 >= quiz.qs.length) {
       const total = quiz.qs.length;
       const r = quiz.right / total;
-      const better = !best || r > best.right / best.total || (r === best.right / best.total && total > best.total);
-      const nb = better ? { right: quiz.right, total } : best;
-      save(learned, nb);
+      const nb = betterBest({ right: quiz.right, total }, best);
+      persist(learned, nb);
       sfx(r >= 0.6 ? "finish" : "end");
       setBest(nb);
       setQuiz({ ...quiz, done: true });
@@ -162,6 +227,19 @@ export default function HanjaPlayground() {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <div style={pill}><CheckIcon /> 외운 한자 {learnedCount} / {all.length}</div>
             <div style={pill}><StarIcon /> 퀴즈 최고 {best ? `${best.right} / ${best.total}` : "아직 없음"}</div>
+            {me ? (
+              <div style={{ ...pill, padding: "6px 8px 6px 18px" }}>
+                <span>{me.className} {me.number}번</span>
+                <span style={{ fontSize: 16, color: sync === "error" ? "#B23A0A" : "var(--sub)" }}>
+                  {sync === "saving" ? "저장 중…" : sync === "error" ? "저장 실패" : "저장됨"}
+                </span>
+                <button type="button" onClick={logout} style={{ minHeight: 40, padding: "0 14px", borderRadius: 999, border: "2px solid #9DB3CC", background: "#FFF", color: "var(--sub)", fontSize: 17, fontWeight: 700 }}>로그아웃</button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => { setShowLogin(!showLogin); setNotice(""); }} aria-expanded={showLogin} style={{ minHeight: 48, border: "3px solid #2F6FD6", borderRadius: 999, padding: "6px 18px", fontSize: 20, fontWeight: 900, background: showLogin ? "#2F6FD6" : "#FFF", color: showLogin ? "#FFF" : "#1E4FA8" }}>
+                로그인
+              </button>
+            )}
             {mode !== "card" && (
               <button
                 type="button"
@@ -175,6 +253,17 @@ export default function HanjaPlayground() {
             )}
           </div>
         </header>
+
+        {showLogin && !me && <StudentLogin onLogin={onLogin} onClose={() => setShowLogin(false)} />}
+        {notice && (
+          <div role="status" style={{ background: "#D7F2E4", borderRadius: 18, padding: "12px 18px", fontSize: 20, fontWeight: 700, color: "#17794F", display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice("")} aria-label="알림 닫기" style={{ minWidth: 44, minHeight: 44, borderRadius: 999, border: 0, background: "transparent", color: "#17794F", fontSize: 22, fontWeight: 900 }}>✕</button>
+          </div>
+        )}
+        {!me && !showLogin && (
+          <p style={{ margin: 0, fontSize: 17, color: "var(--sub)" }}>지금은 이 기기에만 기록이 저장돼요. ‘로그인’하면 다른 기기에서도 내 기록이 이어져요.</p>
+        )}
 
         <nav aria-label="공부 방법" style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
           {tab("card", "한자 카드", () => setMode("card"))}
@@ -238,6 +327,10 @@ export default function HanjaPlayground() {
           <QuizView find={find} quiz={quiz} qType={qType} rangeName={rangeName} qCount={Math.min(10, list.length)} onType={setQType} onStart={startQuiz} onPick={pickAnswer} onNextQ={nextQ} onSetup={() => setQuiz(null)} onJump={jumpTo} />
         )}
 
+        <p style={{ margin: 0, fontSize: 17 }}>
+          <Link href="/teacher" style={{ fontWeight: 700 }}>선생님 페이지</Link>
+          <span style={{ color: "var(--sub)" }}> · 반을 만들고 학생 기록을 볼 수 있어요</span>
+        </p>
         <p style={{ margin: 0, fontSize: 15, color: "#556A82" }}>급수 자료: 한국어문회 배정한자표(rycont/hanja-grade-dataset 변환본). 4급~1급은 훈음·부수·획수를 이 자료 그대로 보여 줘요.</p>
       </div>
     </main>
