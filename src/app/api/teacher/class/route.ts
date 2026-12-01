@@ -27,7 +27,10 @@ export async function POST(req: Request) {
       await startTeacherSession(data.id);
       return Response.json({ code: data.code, name: data.name });
     }
-    if (error && error.code !== "23505") return bad("반을 만들지 못했어요. 잠시 후 다시 해 주세요.", 500);
+    if (error && error.code !== "23505") {
+      console.error("[teacher/class] insert failed", error.code, error.message);
+      return bad("반을 만들지 못했어요. 잠시 후 다시 해 주세요.", 500);
+    }
   }
   return bad("반을 만들지 못했어요. 다시 해 주세요.", 500);
 }

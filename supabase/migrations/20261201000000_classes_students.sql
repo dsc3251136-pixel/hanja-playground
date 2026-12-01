@@ -30,3 +30,6 @@ alter table public.students enable row level security;
 
 revoke all on public.classes from anon, authenticated;
 revoke all on public.students from anon, authenticated;
+
+-- 서버(비밀 키 = service_role)는 읽고 쓸 수 있어야 해요 (새 Supabase 프로젝트는 자동으로 주지 않아요)
+grant select, insert, update, delete on table public.classes, public.students to service_role;

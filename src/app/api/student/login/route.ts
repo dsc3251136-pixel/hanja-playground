@@ -12,7 +12,11 @@ export async function POST(req: Request) {
   if (!Number.isInteger(number) || number < 1 || number > 99) return bad("번호는 1~99 사이로 적어 주세요.");
   if (!/^\d{4}$/.test(pin)) return bad("비밀번호는 숫자 4자리예요.");
 
-  const { data: cls } = await db().from("classes").select("id, name").eq("code", code).maybeSingle<Pick<ClassRow, "id" | "name">>();
+  const { data: cls, error: clsErr } = await db().from("classes").select("id, name").eq("code", code).maybeSingle<Pick<ClassRow, "id" | "name">>();
+  if (clsErr) {
+    console.error("[student/login] class lookup failed", clsErr.code, clsErr.message);
+    return bad("잠시 후 다시 해 주세요.", 500);
+  }
   if (!cls) return bad("그런 반 코드가 없어요. 선생님께 반 코드를 다시 물어보세요.", 404);
 
   const { data: st } = await db()
@@ -31,7 +35,10 @@ export async function POST(req: Request) {
       .insert({ class_id: cls.id, number, pin_hash: hashSecret(pin) })
       .select("id, pin_hash, learned, best, failed_count, locked_until")
       .single<Pick<StudentRow, "id" | "pin_hash" | "learned" | "best" | "failed_count" | "locked_until">>();
-    if (error || !data) return bad("잠시 후 다시 해 주세요.", 500);
+    if (error || !data) {
+      console.error("[student/login] insert failed", error?.code, error?.message);
+      return bad("잠시 후 다시 해 주세요.", 500);
+    }
     student = data;
     created = true;
   } else if (student.pin_hash === PIN_RESET) {

@@ -13,7 +13,7 @@ interface StudentInfo {
 
 const card = { background: "#FFF", borderRadius: 24, padding: "22px 22px", display: "flex", flexDirection: "column", gap: 14 } as const;
 const field = { minHeight: 52, borderRadius: 14, border: "3px solid #9DB3CC", padding: "0 14px", fontSize: 20, fontWeight: 700, color: "var(--ink)", background: "#FFF", width: "100%", boxSizing: "border-box" } as const;
-const label = { display: "flex", flexDirection: "column", gap: 6, fontSize: 18, fontWeight: 700, color: "var(--sub)", flex: "1 1 200px" } as const;
+const label = { display: "flex", flexDirection: "column", gap: 6, fontSize: 18, fontWeight: 700, color: "var(--sub)" } as const;
 const primary = { minHeight: 56, borderRadius: 999, border: 0, background: "#2F6FD6", color: "#FFF", fontSize: 22, fontWeight: 900, padding: "0 28px" } as const;
 const h2 = { margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 32 } as const;
 
