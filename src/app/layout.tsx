@@ -8,7 +8,7 @@ const serif = Noto_Serif_KR({ variable: "--font-serif-kr", weight: ["700", "900"
 
 export const metadata: Metadata = {
   title: "한자 놀이터",
-  description: "8급~5급 한자 500자 · 카드로 익히고, 따라 쓰고, 퀴즈로 확인해요",
+  description: "8급~1급 한자 3,500자 · 카드로 익히고, 따라 쓰고, 퀴즈로 확인해요",
 };
 
 export const viewport: Viewport = {

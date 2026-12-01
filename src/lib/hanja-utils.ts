@@ -1,4 +1,4 @@
-import { GROUPS, HANJA, type GradeId, type Hanja } from "@/data/hanja";
+import { GROUPS, HANJA_LOW, type GradeId, type Hanja } from "@/data/hanja";
 
 export function gradeIndex(id: GradeId): number {
   const i = GROUPS.findIndex((g) => g.id === id);
@@ -27,9 +27,22 @@ function clash(a: string, b: string) {
   return tokens(a).some((x) => tb.includes(x));
 }
 
-export function rangeList(group: GradeId, cum: boolean): Hanja[] {
+// 4급Ⅱ~1급 자료 [한자, 훈음, 음, 뜻, 부수, 총획, 급수] → Hanja (부수 이름은 8~5급 자료에서 찾아요)
+const BU_NAME: Record<string, string> = {};
+for (const h of HANJA_LOW) if (!BU_NAME[h.bu]) BU_NAME[h.bu] = h.buName;
+
+export type HighRow = [string, string, string, string, string, number, GradeId];
+
+export function highRowsToHanja(rows: HighRow[]): Hanja[] {
+  return rows.map((r) => ({
+    c: r[0], full: r[1], eum: r[2], mean: r[3], bu: r[4], buName: BU_NAME[r[4]] || "",
+    strokes: r[5], word: "", wordRead: "", wordMean: "", g: r[6],
+  }));
+}
+
+export function rangeList(all: Hanja[], group: GradeId, cum: boolean): Hanja[] {
   const gi = gradeIndex(group);
-  return HANJA.filter((h) => (cum ? gradeIndex(h.g) <= gi : h.g === group));
+  return all.filter((h) => (cum ? gradeIndex(h.g) <= gi : h.g === group));
 }
 
 export type QuizType = "mean" | "eum" | "mix";
@@ -50,7 +63,7 @@ export interface Quiz {
   done: boolean;
 }
 
-export function makeQuiz(list: Hanja[], group: GradeId, qType: QuizType): Quiz {
+export function makeQuiz(all: Hanja[], list: Hanja[], group: GradeId, qType: QuizType): Quiz {
   const topGi = gradeIndex(group);
   const pool = shuffle(list.slice());
   const n = Math.min(10, pool.length);
@@ -58,7 +71,7 @@ export function makeQuiz(list: Hanja[], group: GradeId, qType: QuizType): Quiz {
     const type: "mean" | "eum" = qType === "mix" ? (Math.random() < 0.5 ? "mean" : "eum") : qType;
     const answer = h[type];
     const opts = [answer];
-    const cands = shuffle(HANJA.filter((o) => o.c !== h.c && gradeIndex(o.g) <= topGi));
+    const cands = shuffle(all.filter((o) => o.c !== h.c && gradeIndex(o.g) <= topGi));
     for (let i = 0; i < cands.length && opts.length < 4; i++) {
       const v = cands[i][type];
       if (!opts.some((x) => clash(x, v))) opts.push(v);
@@ -66,8 +79,4 @@ export function makeQuiz(list: Hanja[], group: GradeId, qType: QuizType): Quiz {
     return { c: h.c, type, answer, opts: shuffle(opts) };
   });
   return { qs, i: 0, picked: null, right: 0, wrong: [], done: false };
-}
-
-export function findHanja(c: string) {
-  return HANJA.find((o) => o.c === c);
 }

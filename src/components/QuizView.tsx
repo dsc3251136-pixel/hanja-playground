@@ -1,10 +1,11 @@
 "use client";
 
-import { findHanja, type Quiz, type QuizType } from "@/lib/hanja-utils";
-import { groupOf } from "@/lib/hanja-utils";
+import type { Hanja } from "@/data/hanja";
+import { groupOf, type Quiz, type QuizType } from "@/lib/hanja-utils";
 import { StarIcon } from "./icons";
 
 interface Props {
+  find: (c: string) => Hanja | undefined;
   quiz: Quiz | null;
   qType: QuizType;
   rangeName: string;
@@ -26,7 +27,7 @@ const TYPES: { id: QuizType; label: string; sub: string }[] = [
 const display = { fontFamily: "var(--font-display)", fontWeight: 400 } as const;
 const panel = { background: "#FFF", borderRadius: 32, padding: "32px 24px", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" } as const;
 
-export default function QuizView({ quiz, qType, rangeName, qCount, onType, onStart, onPick, onNextQ, onSetup, onJump }: Props) {
+export default function QuizView({ find, quiz, qType, rangeName, qCount, onType, onStart, onPick, onNextQ, onSetup, onJump }: Props) {
   if (!quiz) {
     return (
       <section aria-label="한자 퀴즈" style={{ ...panel, gap: 22 }}>
@@ -82,7 +83,7 @@ export default function QuizView({ quiz, qType, rangeName, qCount, onType, onSta
   }
 
   const cq = quiz.qs[quiz.i];
-  const hh = findHanja(cq.c)!;
+  const hh = find(cq.c)!;
   const qg = groupOf(hh.g);
   const answered = quiz.picked !== null;
   const correct = answered && quiz.picked === cq.answer;
@@ -137,7 +138,7 @@ export default function QuizView({ quiz, qType, rangeName, qCount, onType, onSta
             <div style={{ background: correct ? "#D7F2E4" : "#FFE4D3", borderRadius: 22, padding: "16px 20px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <span style={{ ...display, fontSize: 32, color: correct ? "#17794F" : "#B23A0A" }}>{correct ? "정답이에요! 잘했어요" : `아쉬워요! 정답은 ${cq.answer}`}</span>
-                <span style={{ fontSize: 22 }}>{hh.c} · {hh.full} ({hh.word} {hh.wordRead})</span>
+                <span style={{ fontSize: 22 }}>{hh.c} · {hh.full}{hh.word ? ` (${hh.word} ${hh.wordRead})` : ""}</span>
               </div>
               <button type="button" onClick={onNextQ} style={{ minHeight: 64, padding: "0 32px", borderRadius: 999, border: 0, background: "#2F6FD6", color: "#FFF", fontSize: 24, fontWeight: 900 }}>{last ? "결과 보기" : "다음 문제"}</button>
             </div>

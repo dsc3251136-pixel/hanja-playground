@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { GROUPS, HANJA, LOCKED, type GradeId } from "@/data/hanja";
-import { findHanja, gradeIndex, groupOf, makeQuiz, rangeList, type Quiz, type QuizType } from "@/lib/hanja-utils";
+import { GROUPS, HANJA_LOW, HIGH_FROM, type GradeId, type Hanja } from "@/data/hanja";
+import { gradeIndex, groupOf, highRowsToHanja, makeQuiz, rangeList, type HighRow, type Quiz, type QuizType } from "@/lib/hanja-utils";
 import { playSound, type SoundKind } from "@/lib/sound";
 import CardView from "./CardView";
 import WriteView from "./WriteView";
@@ -47,6 +47,9 @@ export default function HanjaPlayground() {
   const [sound, setSound] = useState(true);
   const [guide, setGuide] = useState(true);
 
+  const [high, setHigh] = useState<Hanja[] | null>(null);
+  const [highFail, setHighFail] = useState(false);
+
   // 저장된 기록은 화면이 뜬 뒤에 불러와요 (서버 렌더링과 어긋나지 않게)
   useEffect(() => {
     const s = loadSaved();
@@ -55,9 +58,27 @@ export default function HanjaPlayground() {
     setBest(s.best);
   }, []);
 
+  // 4급Ⅱ~1급 3,000자는 처음에 따로 불러와요
+  useEffect(() => {
+    let alive = true;
+    fetch("/data/hanja-high.json")
+      .then((r) => { if (!r.ok) throw new Error("load"); return r.json() as Promise<HighRow[]>; })
+      .then((rows) => { if (alive) setHigh(highRowsToHanja(rows)); })
+      .catch(() => { if (alive) setHighFail(true); });
+    return () => { alive = false; };
+  }, []);
+
+  const all = useMemo(() => (high ? HANJA_LOW.concat(high) : HANJA_LOW), [high]);
+  const byChar = useMemo(() => new Map(all.map((o) => [o.c, o])), [all]);
+  const find = (c: string) => byChar.get(c);
+
   const sfx = (k: SoundKind) => { if (sound) playSound(k); };
 
-  const list = useMemo(() => rangeList(group, cum), [group, cum]);
+  // 4급~1급 자료를 아직 불러오는 중이면 8급을 보여 줘요
+  const list = useMemo(() => {
+    const l = rangeList(all, group, cum);
+    return l.length ? l : rangeList(all, "8", false);
+  }, [all, group, cum]);
   const i = Math.min(idx, list.length - 1);
   const h = list[i];
   const gr = groupOf(h.g);
@@ -82,9 +103,9 @@ export default function HanjaPlayground() {
   };
 
   const jumpTo = (c: string) => {
-    const t = findHanja(c);
+    const t = find(c);
     if (!t) return;
-    const same = HANJA.filter((o) => o.g === t.g);
+    const same = all.filter((o) => o.g === t.g);
     setMode("card");
     setGroup(t.g);
     setCum(false);
@@ -92,7 +113,7 @@ export default function HanjaPlayground() {
     setHide(false);
   };
 
-  const startQuiz = () => { setMode("quiz"); setQuiz(makeQuiz(list, group, qType)); };
+  const startQuiz = () => { setMode("quiz"); setQuiz(makeQuiz(all, list, group, qType)); };
 
   const pickAnswer = (o: string) => {
     if (!quiz || quiz.picked !== null) return;
@@ -135,11 +156,11 @@ export default function HanjaPlayground() {
             <div aria-hidden="true" style={{ width: 68, height: 68, borderRadius: 20, background: "#E0533D", color: "#FFF", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "var(--font-han)", fontWeight: 900, fontSize: 44, transform: "rotate(-6deg)" }}>字</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontWeight: 400, fontSize: 48, lineHeight: 1.1 }}>한자 놀이터</h1>
-              <p style={{ margin: 0, fontSize: 20, color: "var(--sub)" }}>8급~5급 한자 500자 · 카드로 익히고, 따라 쓰고, 퀴즈로 확인해요</p>
+              <p style={{ margin: 0, fontSize: 20, color: "var(--sub)" }}>8급~1급 한자 3,500자 · 카드로 익히고, 따라 쓰고, 퀴즈로 확인해요</p>
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-            <div style={pill}><CheckIcon /> 외운 한자 {learnedCount} / {HANJA.length}</div>
+            <div style={pill}><CheckIcon /> 외운 한자 {learnedCount} / {all.length}</div>
             <div style={pill}><StarIcon /> 퀴즈 최고 {best ? `${best.right} / ${best.total}` : "아직 없음"}</div>
             {mode !== "card" && (
               <button
@@ -164,19 +185,15 @@ export default function HanjaPlayground() {
         <section aria-label="급수 고르기" style={{ display: "flex", flexDirection: "column", gap: 12, background: "#FFF", borderRadius: 24, padding: "16px 18px" }}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 20, fontWeight: 700, color: "var(--sub)", marginRight: 4 }}>급수</span>
-            {GROUPS.map((g) => {
+            {GROUPS.map((g, gi2) => {
               const on = group === g.id;
+              const off = gi2 >= HIGH_FROM && !high;
               return (
-                <button key={g.id} type="button" aria-pressed={on} onClick={() => pickGroup(g.id)} style={{ minHeight: 52, padding: "6px 20px", borderRadius: 999, fontSize: 22, fontWeight: 900, border: `3px solid ${g.color}`, background: on ? g.color : "#FFF", color: on ? "#FFF" : g.color }}>
-                  {g.name}
+                <button key={g.id} type="button" aria-pressed={on} disabled={off} onClick={() => pickGroup(g.id)} style={{ minHeight: 52, padding: "6px 20px", borderRadius: 999, fontSize: 22, fontWeight: 900, border: `3px solid ${off ? "#9DB3CC" : g.color}`, background: off ? "#EEF3F8" : on ? g.color : "#FFF", color: off ? "#556A82" : on ? "#FFF" : g.color }}>
+                  {g.name}{off ? (highFail ? " (못 불러옴)" : " …") : ""}
                 </button>
               );
             })}
-            {LOCKED.map((n) => (
-              <button key={n} type="button" disabled style={{ minHeight: 52, padding: "6px 16px", borderRadius: 999, fontSize: 20, fontWeight: 700, border: "3px dashed #9DB3CC", background: "#EEF3F8", color: "#556A82" }}>
-                {n} <span style={{ fontSize: 15 }}>준비 중</span>
-              </button>
-            ))}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 20, fontWeight: 700, color: "var(--sub)", marginRight: 4 }}>범위</span>
@@ -218,8 +235,10 @@ export default function HanjaPlayground() {
         )}
 
         {mode === "quiz" && (
-          <QuizView quiz={quiz} qType={qType} rangeName={rangeName} qCount={Math.min(10, list.length)} onType={setQType} onStart={startQuiz} onPick={pickAnswer} onNextQ={nextQ} onSetup={() => setQuiz(null)} onJump={jumpTo} />
+          <QuizView find={find} quiz={quiz} qType={qType} rangeName={rangeName} qCount={Math.min(10, list.length)} onType={setQType} onStart={startQuiz} onPick={pickAnswer} onNextQ={nextQ} onSetup={() => setQuiz(null)} onJump={jumpTo} />
         )}
+
+        <p style={{ margin: 0, fontSize: 15, color: "#556A82" }}>급수 자료: 한국어문회 배정한자표(rycont/hanja-grade-dataset 변환본). 4급~1급은 훈음·부수·획수를 이 자료 그대로 보여 줘요.</p>
       </div>
     </main>
   );

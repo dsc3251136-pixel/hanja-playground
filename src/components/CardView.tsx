@@ -79,6 +79,7 @@ export default function CardView({ h, gr, posLabel, hide, learned, onPrev, onNex
             </div>
           </div>
 
+          {h.word && (
           <div style={{ background: gr.soft, borderRadius: 22, padding: "18px 20px", display: "flex", flexDirection: "column", gap: 6 }}>
             <span style={{ fontSize: 18, fontWeight: 700, color: "var(--sub)" }}>이렇게 쓰여요</span>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 16px" }}>
@@ -90,6 +91,7 @@ export default function CardView({ h, gr, posLabel, hide, learned, onPrev, onNex
             </div>
             <span style={{ fontSize: 22 }}>{hide ? "읽는 법과 뜻을 맞혀 봐요" : h.wordMean}</span>
           </div>
+          )}
         </div>
       </div>
 
